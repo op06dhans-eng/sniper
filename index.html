@@ -539,8 +539,195 @@ const IG={
  cigarette:groupGeo(g=>{B(.01,.01,.07,std({color:0xeeeeee}),g)}),
  hmgSeat:groupGeo(g=>{})};
 // ---------- 實例化網格 ----------
+/* ---------- 人物部位精緻版（V3.5）：曲面身形與明暗頂點色，部位原點與長度不變 ---------- */
+// 方向一：改良拼裝人物。部位原點、長度與原版相同，動作系統不必改。
+// 每個部位帶「明暗頂點色」（灰階＝陰影、縫線、口袋），乘上原本每人一色的衣服顏色。
+function refinePeople(PG2,IG){
+const T=THREE,Vv=T.Vector3,PIh=Math.PI;
+function lathe(prof,seg){if(prof[0][1]>prof[prof.length-1][1])prof=prof.slice().reverse();return new T.LatheGeometry(prof.map(([r,y])=>new T.Vector2(Math.max(r,1e-4),y)),seg||14)}
+function ni(g){return g.index?g.toNonIndexed():g}
+function shade(g,f){if(typeof f!=="function"){const k=f;f=()=>k}g=ni(g);const p=g.attributes.position,c=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){let v=f(p.getX(i),p.getY(i),p.getZ(i));if(typeof v==='number')v=[v,v,v];c[i*3]=v[0];c[i*3+1]=v[1];c[i*3+2]=v[2]}g.setAttribute('color',new T.BufferAttribute(c,3));return g}
+function flat(g,k){return shade(g,()=>k)}
+function M(list){const arr=list.map(g=>{g=ni(g);if(!g.attributes.color)g=flat(g,1);if(g.attributes.uv)g.deleteAttribute('uv');return g});let N=0;arr.forEach(g=>N+=g.attributes.position.count);const pos=new Float32Array(N*3),nor=new Float32Array(N*3),col=new Float32Array(N*3);let o=0;for(const g of arr){pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);col.set(g.attributes.color.array,o*3);o+=g.attributes.position.count}const b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(pos,3));b.setAttribute('normal',new T.BufferAttribute(nor,3));b.setAttribute('color',new T.BufferAttribute(col,3));b.computeBoundingSphere();return b}
+const sph=(r,a,b)=>new T.SphereGeometry(r,a||12,b||10);
+const box=(w,h,d)=>new T.BoxGeometry(w,h,d);
+const cyl=(a,b,l,s)=>new T.CylinderGeometry(a,b,l,s||12);
+function rbox(w,h,d,r){// 圓角方塊（以縮放球體近似）
+ const g=new T.SphereGeometry(1,10,8);const p=g.attributes.position;for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);const k=(a,s)=>Math.sign(a)*Math.min(1,Math.abs(a)*1.35)*s;p.setXYZ(i,k(x,w/2),k(y,h/2),k(z,d/2))}g.computeVertexNormals();return g}
+const tr=(g,x,y,z)=>{g.translate(x,y,z);return g};
+const rx=(g,a)=>{g.rotateX(a);return g},ry=(g,a)=>{g.rotateY(a);return g},rz=(g,a)=>{g.rotateZ(a);return g};
+const sc=(g,x,y,z)=>{g.scale(x,y,z);return g};
+const ao=(y0,y1,a)=>(x,y,z)=>1-a*Math.max(0,Math.min(1,(y1-y)/(y1-y0)));// 越往下越暗
+
+// ---------- 軀幹：胸廓、腰身、襯衫門襟、口袋、皮帶 ----------
+PG2.torso=(()=>{const g=lathe([[.0,.07],[.15,.075],[.148,.1],[.147,.18],[.158,.27],[.172,.36],[.176,.42],[.168,.48],[.14,.53],[.1,.56],[.06,.575],[.0,.58]],18);
+ g.scale(1,1,.6);{const p=g.attributes.position;for(let i=0;i<p.count;i++){const y=p.getY(i);const w=1+.1*Math.max(0,Math.min(1,(y-.22)/.2))*(y<.5?1:Math.max(0,1-(y-.5)/.06));p.setX(i,p.getX(i)*w);if(p.getZ(i)<0&&y>.28&&y<.46)p.setZ(i,p.getZ(i)*1.06)}g.computeVertexNormals()}
+ const body=shade(g,(x,y,z)=>{let k=.92+.08*Math.min(1,(y-.03)/.4);if(z<0&&Math.abs(x)<.012&&y<.53)k*=.72;if(y>.5&&y<.56&&z<0)k*=.8;if(z>0&&y>.3&&y<.36&&Math.abs(x)<.12)k*=.9;if(y<.12)k*=.93;return k});
+ const pk=[];for(const s of[-1,1]){pk.push(flat(tr(box(.075,.08,.012),s*.075,.38,-.1),.83));pk.push(flat(tr(box(.077,.018,.014),s*.075,.42,-.1),.7))}
+ const belt=flat(tr(sc(cyl(.156,.156,.045,18),1,1,.64),0,.07,0),.38);
+ const buck=shade(tr(box(.05,.036,.01),0,.07,-.1),[.9,.82,.55]);
+ const collar=flat(tr(sc(cyl(.075,.092,.04,14),1,1,.75),0,.565,0),.85);
+ const coll2=[];for(const s of[-1,1])coll2.push(flat(tr(rz(box(.06,.012,.05),s*.5),s*.04,.55,-.06),.88));
+ return M([body,...pk,belt,buck,collar,...coll2])})();
+PG2.shoulders=(()=>{const l=[];for(const s of[-1,1]){const g=sc(sph(.068,12,10),1.0,.78,1);tr(g,s*.188,.485,.005);l.push(shade(g,(x,y,z)=>.9+.1*Math.max(0,(y-.45)/.1)))}return M(l)})();
+// ---------- 骨盆：褲頭、褲襠、後口袋 ----------
+PG2.pelvis=(()=>{const g=rbox(.3,.17,.195,.03);tr(g,0,.0,0);
+ const b=shade(g,(x,y,z)=>{let k=.8+.12*Math.min(1,(y+.08)/.16);if(Math.abs(x)<.012&&z<0)k=.68;if(z>.07&&y<.03&&y>-.06&&Math.abs(Math.abs(x)-.07)<.045)k*=.88;return k});
+ return M([b])})();
+// ---------- 腿：大腿、膝蓋、小腿、褲管皺褶 ----------
+PG2.thigh=(()=>{const g=lathe([[.0,.02],[.082,.0],[.088,-.06],[.084,-.16],[.076,-.28],[.068,-.38],[.065,-.44],[.066,-.47]],12);
+ return M([shade(g,(x,y,z)=>{let k=1-.12*((-y)/.47);const f=Math.sin(y*55+x*30);if(y<-.33)k*=.93+.05*f;if(z<0&&y<-.4)k*=.95;if(Math.abs(x+(z>0?0:0))<.01&&z<0)k*=.9;return k})])})();
+PG2.shin=(()=>{const g=lathe([[.0,.02],[.064,.01],[.063,-.06],[.06,-.15],[.055,-.26],[.054,-.34],[.058,-.38],[.064,-.41],[.0,-.415]],12);
+ return M([shade(g,(x,y,z)=>{let k=.95-.12*((-y)/.42);if(y<-.33)k*=.92+.06*Math.sin(y*80+z*40);if(y<-.395)k*=.8;return k})])})();
+PG2.boot=(()=>{const upper=sc(sph(.06,14,10),.9,.85,1.95);tr(upper,0,-.432,-.06);
+ const ankle=tr(cyl(.052,.058,.08,12),0,-.41,.0);
+ const sole=tr(rbox(.106,.026,.29,.01),0,-.478,-.055);
+ const heel=tr(box(.09,.03,.08),0,-.47,.06);
+ const lace=[];for(let i=0;i<4;i++)lace.push(flat(tr(box(.05,.006,.008),0,-.405-i*.012+(i*.0),-.07-i*.022),.55));
+ return M([shade(upper,(x,y,z)=>.75+.25*Math.max(0,(y+.47)/.06)),flat(ankle,.8),flat(sole,.28),flat(heel,.3),...lace])})();
+// ---------- 頭：頭型、下顎、眉骨、鼻子、耳朵、眼窩、眉毛、嘴 ----------
+PG2.head=(()=>{const g=new T.SphereGeometry(.104,28,22);const p=g.attributes.position;
+ for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);const ny=y/.104,nz=z/.104;
+  let sx=1,sz=1.07,sy=1.13;// 下半部收窄成下巴
+  if(ny<0){sx*=1-.28*ny*ny;sz*=1-.12*ny*ny}
+  if(ny<-.2&&nz<-.3)sz*=1.04;// 下巴往前
+  if(ny>-.05&&ny<.35&&nz<-.6)sz*=1.03;// 眉骨
+  if(Math.abs(x)<.02&&ny>-.2&&ny<.25&&nz<-.8)sz*=1+.18*(1-Math.abs(ny-.02)/.25)*(1-Math.abs(x)/.02);// 鼻樑
+  p.setXYZ(i,x*sx,y*sy,z*sz)}
+ g.computeVertexNormals();g.translate(0,.09,0);
+ const face=shade(g,(x,y,z)=>{const yy=y-.09;let k=1;
+  for(const s of[-1,1]){const dx=x-s*.036,dy=yy-.012;const d=Math.hypot(dx*1.1,dy*1.5);if(z<-.06&&d<.026)k*=.45+.55*(d/.026);if(z<-.08&&Math.hypot(x-s*.036,yy-.008)<.009)return[.12,.1,.09]}// 眼窩
+  for(const s of[-1,1]){if(z<-.07&&Math.abs(yy-.045)<.0075&&Math.abs(x-s*.038)<.026)return[.28,.22,.18]}// 眉毛
+  if(z<-.08&&Math.abs(yy+.058)<.006&&Math.abs(x)<.026)return[.62,.42,.38];// 嘴
+  if(z<-.06&&yy<-.03&&yy>-.09&&Math.abs(x)>.04)k*=.96;
+  if(yy<-.075)k*=.9;return k});
+ const nose=shade(tr(sc(new T.ConeGeometry(.017,.045,8),1,1,1),0,.09,-.112),(x,y,z)=>y>.09?1:.9);rx(nose,0);
+ const tip=tr(sc(sph(.014,8,6),1.2,.9,1),0,.07,-.118);
+ const ears=[];for(const s of[-1,1]){const e=sc(sph(.024,8,6),.4,1,.72);tr(e,s*.098,.09,.01);ears.push(shade(e,()=>.92))}
+ const neck=shade(tr(cyl(.047,.055,.12,12),0,-.035,.008),(x,y,z)=>.85+.15*Math.min(1,(y+.09)/.1));
+ return M([face,nose,flat(tip,1),...ears,neck])})();
+PG2.hair=(()=>{const g=new T.SphereGeometry(.112,20,12,0,PIh*2,0,PIh/1.9);const p=g.attributes.position;
+ for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);const a=Math.atan2(x,z);let low=0;if(z<0)low=.04*Math.max(0,-z/.112);// 前額髮線較高
+  p.setXYZ(i,x*1.02,y*1.12+low*.5,z*1.1)}g.computeVertexNormals();g.translate(0,.098,.012);
+ return M([shade(g,(x,y,z)=>.85+.15*Math.sin(Math.atan2(x,z)*14)*.5+.1*Math.min(1,(y-.1)/.1))])})();
+PG2.helmet=(()=>{const g=new T.SphereGeometry(.142,24,12,0,PIh*2,0,PIh/2.05);g.scale(1,.92,1.12);g.translate(0,.098,.005);
+ const shell=shade(g,(x,y,z)=>{let k=.92+.12*Math.min(1,(y-.1)/.12);const b=y-.1;if(b<.025)k*=.82;return k});
+ const rim=flat(tr(sc(new T.TorusGeometry(.142,.008,6,28),1,1.12,1),0,.1,.005),.7);rx(rim,0);
+ const rimG=ni(new T.TorusGeometry(.142,.008,6,28));rimG.rotateX(PIh/2);rimG.scale(1,1,1.12);rimG.translate(0,.1,.005);
+ const band=ni(sc(cyl(.146,.146,.022,28,1,true),1,1,1.12));tr(band,0,.135,.005);
+ const nvg=flat(tr(rbox(.05,.04,.025,.006),0,.17,-.15),.45);
+ const straps=[];for(const s of[-1,1])straps.push(flat(tr(rz(box(.012,.11,.012),s*.08),s*.11,.04,-.01),.35));
+ return M([shell,flat(rimG,.68),flat(band,.62),nvg,...straps])})();
+PG2.cap=(()=>{const g=new T.SphereGeometry(.118,18,10,0,PIh*2,0,PIh/2.2);g.scale(1,.78,1.06);g.translate(0,.13,.006);
+ const crown=shade(g,(x,y,z)=>{let k=.95+.05*Math.min(1,(y-.13)/.08);const a=Math.atan2(x,z);if(Math.abs(Math.sin(a*3))<.05)k*=.82;return k});
+ const brim=ni(new T.CylinderGeometry(.09,.09,.008,18,1,false,PIh*.5,PIh));brim.scale(1,1,1.25);brim.rotateX(-.18);brim.translate(0,.138,-.07);
+ const btn=tr(sph(.012,6,4),0,.222,.006);
+ return M([crown,flat(brim,.8),flat(btn,.85)])})();
+PG2.scarfHead=(()=>{// 頭巾：包住頭頂、兩頰與脖子，垂到肩上
+ const g=new T.SphereGeometry(.13,22,16,0,PIh*2,0,PIh*.82);const p=g.attributes.position;
+ for(let i=0;i<p.count;i++){let x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(z<-.03&&y<.03&&Math.abs(x)<.09){/* 臉部開口 */}p.setXYZ(i,x,y*1.12,z*1.08)}
+ g.computeVertexNormals();g.translate(0,.1,.012);
+ // 把臉部前方那塊挖空：縮回到頭裡
+ const pp=g.attributes.position;for(let i=0;i<pp.count;i++){const x=pp.getX(i),y=pp.getY(i)-.1,z=pp.getZ(i);if(z<-.04&&y<.06&&y>-.12&&Math.abs(x)<.075)pp.setZ(i,z*.4)}
+ g.computeVertexNormals();
+ const top=shade(g,(x,y,z)=>.88+.12*Math.sin(Math.atan2(x,z)*7+y*20)*.5+.08*Math.min(1,(y-.05)/.12));
+ const drape=lathe([[.06,-.02],[.085,-.06],[.13,-.1],[.17,-.13],[.19,-.15]],22);drape.scale(1,1,.85);
+ const d=shade(drape,(x,y,z)=>.8+.12*Math.sin(Math.atan2(x,z)*9));
+ const front=ni(sc(new T.CircleGeometry(.07,12),1,1.1,1));front.translate(0,-.06,-.075);rx(front,.25);
+ return M([top,d])})();
+// ---------- 背心：前後防彈板、肩帶、腰封、彈匣袋（有蓋）、無線電袋 ----------
+PG2.vest=(()=>{const l=[];
+ const plate=(z,s)=>{const g=rbox(.32,.32,.05,.02);tr(g,0,.33,z);return shade(g,(x,y,zz)=>.9+.1*Math.min(1,(y-.2)/.2)*(s))};
+ l.push(plate(-.085,1),plate(.09,1));
+ const cumb=ni(sc(cyl(.168,.168,.13,22,1,true),1,1,.64));tr(cumb,0,.2,0);l.push(shade(cumb,()=>.86));
+ for(const s of[-1,1]){l.push(flat(tr(rbox(.06,.025,.2,.008),s*.11,.515,0),.85))}
+ for(let i=-1;i<=1;i++){l.push(shade(tr(rbox(.075,.12,.05,.008),i*.085,.26,-.13),(x,y,z)=>y>.3?.74:.95));l.push(flat(tr(box(.07,.012,.052),i*.085,.315,-.132),.6))}
+ l.push(shade(tr(rbox(.12,.08,.04,.006),0,.4,-.125),()=>.82));
+ l.push(flat(tr(rbox(.055,.11,.045,.006),.135,.37,-.07),.7));// 無線電
+ l.push(flat(tr(cyl(.005,.005,.22,4),.15,.52,-.06),.2));// 天線
+ for(let r=0;r<4;r++)l.push(flat(tr(box(.28,.006,.052),0,.24+r*.04,.12),.75));// 背後織帶
+ return M(l)})();
+PG2.pack=(()=>{const b=rbox(.3,.4,.17,.03);tr(b,0,.3,.18);
+ const body=shade(b,(x,y,z)=>.9+.1*Math.min(1,(y-.15)/.3));
+ const flap=flat(tr(rbox(.29,.09,.18,.02),0,.47,.18),.78);
+ const pk=flat(tr(rbox(.2,.14,.05,.01),0,.2,.27),.82);
+ const st=[];for(const s of[-1,1])st.push(flat(tr(rbox(.045,.42,.02,.006),s*.1,.33,-.095),.55));
+ return M([body,flap,pk,...st])})();
+PG2.scarf=(()=>{const g=new T.TorusGeometry(.085,.032,8,20);g.rotateX(PIh/2);g.scale(1,1.2,.8);g.translate(0,.565,0);
+ const t=shade(g,(x,y,z)=>.8+.2*(Math.sin(Math.atan2(x,z)*10)*.5+.5));
+ const tail=flat(tr(rz(rbox(.06,.16,.02,.008),.15),.05,.47,-.1),.85);
+ return M([t,tail])})();
+PG2.dress=(()=>{const g=lathe([[.0,.06],[.165,.06],[.18,0],[.2,-.15],[.23,-.35],[.265,-.55],[.295,-.66],[.29,-.68],[.0,-.68]],28);
+ const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);const a=Math.atan2(x,z);const f=1+(.05*Math.sin(a*9))*Math.max(0,(-y-.05)/.6);p.setXYZ(i,x*f,y,z*f*.9)}g.computeVertexNormals();
+ return M([shade(g,(x,y,z)=>{const a=Math.atan2(x,z);let k=.92+.08*Math.sin(a*9);if(y<-.64)k*=.82;if(y>.03)k*=.75;return k})])})();
+// ---------- 手臂 ----------
+const A=0.29,Bf=0.27;
+PG2.upper=(()=>{const g=lathe([[.0,-.03],[.05,-.025],[.064,0],[.064,.05],[.057,.13],[.052,.2],[.049,A-.02],[.0,A+.04]],12);
+ const e=tr(sph(.05,10,8),0,A,0);
+ return M([shade(g,(x,y,z)=>{let k=1-.08*(y/A);if(y>A-.06)k*=.9+.06*Math.sin(y*120+x*50);return k}),shade(e,()=>.88)])})();
+PG2.fore=(()=>{const g=lathe([[.0,0],[.05,0],[.052,.06],[.046,.16],[.04,Bf-.03],[.041,Bf-.012],[.043,Bf],[.0,Bf]],12);
+ return M([shade(g,(x,y,z)=>{let k=.98-.06*(y/Bf);if(y>Bf-.03)k*=.78;return k})])})();
+PG2.hand=(()=>{const palm=sc(sph(.04,12,8),.62,1.05,1);tr(palm,0,Bf+.035,0);
+ const fing=sc(sph(.036,10,8),.58,1.15,.95);tr(fing,0,Bf+.075,.004);
+ const th=sc(sph(.016,8,6),1,2.1,1);rz(th,.0);tr(th,0,Bf+.035,-.03);rx(th,0);
+ const knuck=sc(sph(.03,8,6),.6,.5,1);tr(knuck,0,Bf+.058,0);
+ return M([shade(palm,()=>1),shade(fing,(x,y,z)=>.96),shade(th,()=>.94),shade(knuck,()=>.9)])})();
+PG2.armband=(()=>{const g=ni(new T.CylinderGeometry(.064,.064,.09,18,1,true));g.translate(0,A*.45,0);
+ return M([shade(g,(x,y,z)=>{// 紅十字（頂點色帶紅色，臂章本身是白色）
+  const a=Math.atan2(x,z),yy=y-A*.45;const da=Math.abs(((a+PIh*.5)+PIh*2)%(PIh*2)-PIh);const u=da*.064;if((Math.abs(u)<.009&&Math.abs(yy)<.03)||(Math.abs(yy)<.009&&u<.03))return[.75,.08,.08];return .97})])})();
+
+// ---------- 手持物品（原創造型，頂點色） ----------
+const C=(h)=>{const c=new T.Color(h).convertSRGBToLinear();return[c.r,c.g,c.b]};
+const fc=(g,h)=>flat(g,C(h));
+IG.rifle=(()=>{const wd='#5e3c22',bl='#1d1d1d',bl2='#2a2a2a',l=[];
+ l.push(fc(tr(rbox(.042,.075,.3,.008),0,-.02,-.12),wd));// 槍托
+ l.push(fc(tr(rbox(.03,.02,.06,.004),0,.02,-.25),bl2));
+ l.push(fc(tr(rbox(.05,.072,.3,.006),0,0,.2),bl));// 機匣
+ l.push(fc(tr(box(.044,.012,.26),0,.04,.2),bl2));// 機匣蓋
+ l.push(fc(tr(rbox(.055,.062,.2,.01),0,-.003,.44),wd));// 護木
+ for(let i=0;i<4;i++)l.push(fc(tr(box(.057,.008,.018),0,.02,.37+i*.04),'#3a2614'));
+ const br=cyl(.011,.011,.42,8);br.rotateX(PIh/2);l.push(fc(tr(br,0,.012,.72),bl));
+ const gas=cyl(.012,.012,.2,8);gas.rotateX(PIh/2);l.push(fc(tr(gas,0,.035,.5),bl2));
+ const mz=cyl(.016,.014,.06,8);mz.rotateX(PIh/2);l.push(fc(tr(mz,0,.012,.95),bl));
+ l.push(fc(tr(box(.012,.04,.018),0,.045,.86),bl));// 準星
+ l.push(fc(tr(box(.03,.025,.04),0,.055,.12),bl));// 照門
+ {const m1=box(.026,.1,.052);m1.rotateX(.2);l.push(fc(tr(m1,0,-.075,.265),bl2));const m2=box(.026,.08,.05);m2.rotateX(.48);l.push(fc(tr(m2,0,-.155,.292),bl2))}
+ const gp=rbox(.032,.09,.042,.008);gp.rotateX(-.35);l.push(fc(tr(gp,0,-.075,.06),wd));
+ const tg=new T.TorusGeometry(.022,.004,4,10,PIh);tg.rotateY(PIh/2);tg.rotateX(PIh);l.push(fc(tr(tg,0,-.04,.12),bl));
+ return M(l)})();
+IG.tube=(()=>{const tm='#4d5338',l=[];const tb=cyl(.04,.04,.95,14);tb.rotateX(PIh/2);l.push(shade(tr(tb,0,0,.47),(x,y,z)=>{const c=C(tm);const k=(Math.abs(z-.2)<.02||Math.abs(z-.75)<.02)?.6:1;return c.map(v=>v*k)}));
+ l.push(fc(tr(rbox(.032,.1,.045,.006),0,-.075,.4),'#222'));l.push(fc(tr(rbox(.032,.085,.045,.006),0,-.065,.62),'#5e3c22'));
+ l.push(fc(tr(box(.03,.05,.08),.045,.05,.55),'#2a2a2a'));
+ const wh=cyl(.078,.042,.22,14);wh.rotateX(-PIh/2);l.push(fc(tr(wh,0,0,1.05),tm));
+ const tp=new T.ConeGeometry(.078,.26,14);tp.rotateX(PIh/2);l.push(fc(tr(tp,0,0,1.29),'#565c3e'));
+ return M(l)})();
+IG.tubeEmpty=IG.tube;
+IG.hoe=(()=>{const h=cyl(.017,.019,1.25,8);h.rotateX(PIh/2);const l=[shade(tr(h,0,0,.62),(x,y,z)=>C('#6e4c2a').map(v=>v*(.9+.1*Math.sin(z*40))))];
+ const bl=rbox(.22,.04,.15,.01);l.push(fc(tr(bl,0,-.07,-.02),'#8a8e92'));l.push(fc(tr(cyl(.025,.025,.06,8),0,-.03,0),'#6a6e72'));return M(l)})();
+IG.shovel=(()=>{const h=cyl(.017,.019,1.25,8);h.rotateX(PIh/2);return M([fc(tr(h,0,0,.62),'#6e4c2a'),fc(tr(rbox(.2,.025,.28,.01),0,0,-.13),'#7a7e82')])})();
+IG.pipe=(()=>{const h=cyl(.032,.032,2.0,12);h.rotateX(PIh/2);return M([shade(tr(h,0,0,1),(x,y,z)=>C('#9aa0a4').map(v=>v*(.85+.15*Math.max(0,y/.032))))])})();
+IG.staff=(()=>{const h=cyl(.016,.02,1.95,8);h.rotateX(PIh/2);const k=new T.TorusGeometry(.07,.016,6,12,PIh);k.rotateY(PIh/2);return M([fc(tr(h,0,0,.97),'#5a3e24'),fc(tr(k,0,0,-.06),'#5a3e24')])})();
+IG.camera=(()=>{const l=[];l.push(fc(rbox(.14,.1,.16,.015),'#1e1e1e'));l.push(fc(tr(rbox(.04,.1,.06,.01),.07,-.01,.02),'#2a2a2a'));
+ const ln=cyl(.042,.045,.18,16);ln.rotateX(PIh/2);l.push(shade(tr(ln,0,0,-.17),(x,y,z)=>Math.abs(z+.2)<.015?C('#a02020'):C('#151515')));
+ const hood=cyl(.055,.046,.05,16,1,true);hood.rotateX(PIh/2);l.push(fc(tr(hood,0,0,-.28),'#111'));
+ const gl=new T.CircleGeometry(.04,16);gl.rotateX(-PIh);l.push(fc(tr(gl,0,0,-.262),'#3a5a7a'));
+ l.push(fc(tr(rbox(.05,.04,.05,.008),0,.07,.0),'#1a1a1a'));l.push(fc(tr(box(.03,.01,.02),-.04,.055,.03),'#888'));
+ const strap=new T.TorusGeometry(.12,.006,4,16,PIh);strap.rotateZ(PIh);l.push(fc(tr(strap,0,.02,.04),'#202020'));
+ return M(l)})();
+IG.medbag=(()=>{const l=[shade(rbox(.34,.25,.2,.03),(x,y,z)=>C('#2e5a7a').map(v=>v*(.85+.15*Math.max(0,(y+.12)/.25))))];
+ l.push(fc(tr(box(.1,.03,.205),0,.02,0),'#e8e8e0'));l.push(fc(tr(box(.03,.1,.205),0,.02,0),'#e8e8e0'));
+ l.push(fc(tr(box(.35,.012,.205),0,.09,0),'#22384a'));const h=new T.TorusGeometry(.06,.01,5,12,PIh);l.push(fc(tr(h,0,.125,0),'#222'));return M(l)})();
+IG.basket=(()=>{const g=lathe([[.0,-.1],[.14,-.1],[.17,.06],[.18,.1],[.0,.1]],18);g.scale(1,1,.72);
+ const b=shade(g,(x,y,z)=>{const a=Math.atan2(x,z);const w=(Math.sin(a*26)>0)^(Math.sin(y*80)>0);return C(w?'#b89a5a':'#9a7c44')});
+ const h=new T.TorusGeometry(.15,.01,5,16,PIh);h.scale(1,1,1);const veg=[];for(let i=0;i<6;i++){const s=sph(.045,8,6);tr(s,(i%3-1)*.08,.11,(i<3?-1:1)*.04);veg.push(fc(s,i%2?'#6a8a3a':'#c0602a'))}
+ return M([b,fc(tr(h,0,.1,0),'#8a6a3a'),...veg])})();
+IG.shopbag=(()=>{const b=rbox(.24,.3,.11,.015);const h=new T.TorusGeometry(.05,.008,4,10,PIh);return M([shade(b,(x,y,z)=>.85+.1*Math.max(0,y/.15)),fc(tr(h,0,.15,0),'#cfcfc8')])})();
+IG.phone=M([fc(rbox(.03,.13,.068,.006),'#111'),fc(tr(box(.002,.11,.058),-.016,0,0),'#2a3a5a')]);
+IG.cigarette=M([fc(box(.01,.01,.07),'#eee'),fc(tr(box(.011,.011,.02),0,0,.035),'#c87a3a')]);
+}
+refinePeople(PG2,IG);
 const MAXP=84;const ZERO=new THREE.Matrix4().makeScale(0,0,0);
-const bodyMat=std({color:0xffffff,roughness:.92});const itemMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.62,metalness:.25});
+const bodyMat=std({color:0xffffff,roughness:.92});bodyMat.vertexColors=true;const itemMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.62,metalness:.25});
 const CROWD={};const CROWD_LIST=[];
 function mkInst(name,geo,mat,n,hot){const m=new THREE.InstancedMesh(geo,mat,n);m.frustumCulled=false;m.castShadow=true;m.receiveShadow=true;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);for(let i=0;i<n;i++){m.setMatrixAt(i,ZERO);if(mat===bodyMat)m.setColorAt(i,new THREE.Color(1,1,1))}m.userData.hot=!!hot;m.userData.item=!hot;m.userData.two=n>MAXP;m.count=0;S.add(m);CROWD[name]=m;CROWD_LIST.push(m);return m}
 for(const k of['pelvis','torso','shoulders','head','hair','helmet','cap','scarfHead','vest','pack','scarf','dress'])mkInst(k,PG2[k],bodyMat,MAXP,true);
